@@ -1,8 +1,10 @@
 # Margin
 
-A quiet page for one public post. Someone hands you a snapshot — the name, the handle, the full text, and whatever else they were able to copy — and Margin shows that post. It does not load a timeline, suggestions, notifications, or anything from X.
+A timeline of posts from X that someone picked for you, without the rest of X. The Android app shows the picks the way X would: photos, videos, quotes, and counts, in a list that ends.
 
-An address on its own is not enough. Margin never signs in, never uses an API key, and never requests `x.com`, `twitter.com`, `t.co`, or `twimg.com`. If those names are blocked on purpose, this page leaves them blocked.
+The website has two jobs. It is the small backend that holds the feed, and it is still a quiet reader page for one post handed over as a snapshot.
+
+Neither the app nor the reader page requests `x.com`, `twitter.com`, `t.co`, or `twimg.com`. If those names are blocked on purpose, they stay blocked. Only the backend contacts X, and only for posts that were picked.
 
 ## Run it
 
@@ -22,11 +24,11 @@ The browser tests use Chromium. The first `npm run test:e2e` needs `npx playwrig
 
 ## Android app
 
-`android/` is a native Kotlin + Jetpack Compose app for the same snapshots. It has no INTERNET permission, so it cannot make a network request.
+`android/` is a native Kotlin + Jetpack Compose app. It makes requests only to the feed's own site.
 
+- **For you** is the feed. It is kept on the phone, so it opens at once and works offline. New posts wait behind a pill while you read. **Saved** keeps posts even after they leave the feed. **Opened** lists the reader links you opened.
 - Tapping a reader link in any app opens the post in Margin. Sharing a message that contains a reader link, or a `.json` file, to Margin works too.
-- Tap the author to see their profile in a bottom sheet.
-- Posts you open are kept in a local Recent list. Swipe one away to remove it.
+- When a snapshot includes a profile, tap its author to see it.
 
 On the phone, Margin updates through Obtainium: every push to `main` that touches `android/` publishes a GitHub Release tagged `android-v<versionName>` with the signed APK (`.github/workflows/android-release.yml`). A pull request builds the same APK as a workflow artifact without publishing. `versionCode` is the HEAD commit's time in seconds since 2026-01-01 UTC, the same for CI and local builds, so a later merge always outranks an earlier build.
 
@@ -40,6 +42,42 @@ android/install.sh       # unit tests, signed release build, install, link handl
 To run only the Android unit tests (no phone needed), run `cd android && ./gradlew testDebugUnitTest --offline`. On Apple silicon, point `JAVA_HOME` at an arm64 JDK first (`export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home`): with an x86_64 JDK on `PATH`, the build script's `git` call fails and Gradle stops. The tests port the web suite's linkify, URL, snapshot, and share-link cases to Kotlin, so a change to parsing on one side should be mirrored on the other.
 
 The release key is `~/.config/margin/release.keystore` (passwords in `keystore.properties` next to it). CI gets the same key from the repository secrets `MARGIN_KEYSTORE_B64` and `MARGIN_KEYSTORE_PASSWORD`, and refuses to publish an APK signed with any other key. Do not delete it: a new key means uninstalling the app first, and `public/.well-known/assetlinks.json` lists its fingerprint. Until that file is deployed, `install.sh` turns on link handling for the two Margin hosts over adb.
+
+## The feed
+
+The feed is one private JSON file in Vercel Blob, newest pick first, up to 300 posts. A curator, such as an AI assistant on a daily schedule, adds posts by link:
+
+```bash
+node scripts/feed.mjs add https://x.com/someone/status/123 https://x.com/other/status/456
+node scripts/feed.mjs add < picks.json
+node scripts/feed.mjs list
+node scripts/feed.mjs remove 123
+```
+
+The backend looks each post up through the endpoint behind X's own embedded posts, which needs no API key. That endpoint is undocumented, may change, and leaves out reposts, views, and everything past the first 280 characters of a long post. `picks.json` can fill the gaps:
+
+```json
+[
+  {
+    "url": "https://x.com/someone/status/123",
+    "note": "Shown above the post: why it was picked, up to 280 characters",
+    "text": "The full text, for a post longer than 280 characters",
+    "reposts": 12,
+    "views": 3400
+  }
+]
+```
+
+If the lookup fails, a post sent with `text` (and `authorName`) is still added, without its pictures. Adding a post again refreshes it in place.
+
+| Setting | Where | Purpose |
+| --- | --- | --- |
+| `FEED_WRITE_KEY` | Vercel | Adds and removes posts. Also `writeKey` in `~/.config/margin/feed.json`, next to `origin`, for the script. |
+| `FEED_READ_KEY` | Vercel | Reads the feed. Letters, numbers, `-`, and `_`, 16 to 200 characters. Opening `{origin}/#feed.{key}` on the phone connects the app. |
+| Blob store | Vercel | Connect a private Blob store to the project. |
+| `FEED_FILE` | local only | A file path to use instead of Vercel Blob. |
+
+`GET`, `POST`, and `DELETE /api/feed` do the same over HTTP with `Authorization: Bearer {key}`. `/api/media?u=` streams one picture or video, from X's two media hosts only.
 
 ## How to read a post
 
@@ -149,10 +187,10 @@ The script checks that the input is JSON within the size limit. The page checks 
 
 Key order does not matter. `https://x.com/...` inside the post text is shown as text and is not a link. Other default-port `https://` links can be opened. `javascript:`, credentials, and non-default ports are not links.
 
-## What this page will not do
+## What the reader page will not do
 
 - No account, cookies, API key, or paid service.
-- No request to X, from the page or from a server, to fill in a missing post.
+- No request to X, from the page or from a server, to fill in a missing post. Only the feed looks posts up.
 - No timeline, recommendations, trending, infinite scroll, notifications, or embeds.
 - No remote image, video, or audio, including from a CDN. A profile picture is shown only when the snapshot embeds it as data.
 - No HTML from the snapshot, and no fetch of a URL the snapshot mentions.

@@ -51,12 +51,12 @@ class History(context: Context) {
         return entries
     }
 
-    private fun keyOf(snapshot: Snapshot): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(SnapshotJson.canonical(snapshot).toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }
-    }
-
     companion object {
         const val MAX = 200
+
+        fun keyOf(snapshot: Snapshot): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest(SnapshotJson.canonical(snapshot).toByteArray())
+            return digest.joinToString("") { "%02x".format(it) }
+        }
     }
 }
