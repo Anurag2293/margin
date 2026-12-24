@@ -28,7 +28,7 @@ describe("parsePicks", () => {
       url: "https://twitter.com/i/web/status/1?s=20",
       note: " why ",
       author: { name: "Ada", handle: "@ada_example", avatar: "https://pbs.twimg.com/profile_images/1/a_normal.jpg", verified: true },
-      text: "see a.example/1 https://t.co/pic https://t.co/quote",
+      text: "see a.example/1 http://t.co/pic https://t.co/quote",
       createdAt: "2026-12-24T10:02:03+09:00",
       replyTo: "@bob",
       links: [{ text: "a.example/1", href: "https://a.example/1" }],

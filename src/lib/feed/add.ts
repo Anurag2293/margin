@@ -146,7 +146,7 @@ function parseLinks(value: unknown, at: string): FeedLink[] {
 
 /** X ends a post's text with short links to its own media and quoted post, which are already on screen. */
 function withoutTrailingShortLinks(value: string): string {
-  return value.replace(/(?:\s*https:\/\/t\.co\/\w+)+\s*$/, "");
+  return value.replace(/(?:\s*https?:\/\/t\.co\/\w+)+\s*$/, "");
 }
 
 function parseCounts(value: unknown): FeedCounts {
