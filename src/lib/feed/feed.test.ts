@@ -2,158 +2,99 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildPost, mergeFeed, parsePicks } from "@/lib/feed/add";
-import { lookupPost, parseLookup } from "@/lib/feed/lookup";
+import { mergeFeed, parsePicks } from "@/lib/feed/add";
 import { mediaTarget } from "@/lib/feed/media";
 import { emptyFeed, FEED_LIMITS, type Feed, type FeedPost } from "@/lib/feed/types";
 import { DELETE, GET, POST } from "@/app/api/feed/route";
 import { GET as MEDIA } from "@/app/api/media/route";
 
-const user = {
-  name: "Ada Example",
-  screen_name: "ada_example",
-  profile_image_url_https: "https://pbs.twimg.com/profile_images/1/a_normal.jpg",
-  is_blue_verified: true,
-};
-
-function tweet(extra: Record<string, unknown> = {}) {
-  return {
-    __typename: "Tweet",
-    id_str: "111",
-    text: "hello",
-    created_at: "2026-12-24T01:02:03.000Z",
-    user,
-    favorite_count: 1200,
-    conversation_count: 7,
-    entities: {},
-    ...extra,
-  };
-}
-
-function parsed(extra: Record<string, unknown> = {}) {
-  const result = parseLookup(tweet(extra));
-  if (!result.ok) throw new Error(result.error);
-  return result;
-}
-
-describe("parseLookup", () => {
-  it("reads the author, time and counts", () => {
-    expect(parsed()).toEqual({
-      ok: true,
-      truncated: false,
-      post: {
-        id: "111",
-        url: "https://x.com/ada_example/status/111",
-        author: {
-          name: "Ada Example",
-          handle: "ada_example",
-          avatar: "https://pbs.twimg.com/profile_images/1/a_200x200.jpg",
-          verified: true,
-        },
-        text: "hello",
-        createdAt: "2026-12-24T01:02:03.000Z",
-        counts: { replies: 7, likes: 1200 },
-      },
-    });
-  });
-
-  it("shows readable links, drops media links and decodes entities", () => {
-    const { post } = parsed({
-      text: "R&amp;D $& https://t.co/aaa then https://t.co/bbb https://t.co/pic",
-      entities: {
-        urls: [
-          { url: "https://t.co/bbb", expanded_url: "https://b.example/2", display_url: "b.example/2" },
-          { url: "https://t.co/aaa", expanded_url: "https://a.example/$&", display_url: "a.example/$&" },
-        ],
-        media: [{ url: "https://t.co/pic" }],
-      },
-    });
-    expect(post.text).toBe("R&D $& a.example/$& then b.example/2");
-    expect(post.links).toEqual([
-      { text: "a.example/$&", href: "https://a.example/$&" },
-      { text: "b.example/2", href: "https://b.example/2" },
-    ]);
-  });
-
-  it("cuts reply handles by code point, so emoji do not shift the text", () => {
-    const { post } = parsed({ text: "@bob 👋🏽 hi", display_text_range: [5, 10], in_reply_to_screen_name: "bob" });
-    expect(post.text).toBe("👋🏽 hi");
-    expect(post.replyTo).toBe("bob");
-  });
-
-  it("keeps one level of quote and removes its trailing link", () => {
-    const { post } = parsed({
-      text: "look https://t.co/q",
-      entities: { urls: [{ url: "https://t.co/q", expanded_url: "https://x.com/bob/status/222", display_url: "x.com/bob" }] },
-      quoted_tweet: { ...tweet({ id_str: "222", text: "quoted" }) },
-    });
-    expect(post.text).toBe("look");
-    expect(post.links).toBeUndefined();
-    expect(post.quote?.text).toBe("quoted");
-  });
-
-  it("reads photos, and picks a video no sharper than a phone needs", () => {
-    const { post } = parsed({
-      mediaDetails: [
-        { type: "photo", media_url_https: "https://pbs.twimg.com/media/a.jpg", original_info: { width: 4, height: 3 }, ext_alt_text: "A cat" },
-        {
-          type: "video",
-          media_url_https: "https://pbs.twimg.com/v.jpg",
-          video_info: {
-            duration_millis: 9000,
-            variants: [
-              { content_type: "application/x-mpegURL", url: "https://video.twimg.com/v.m3u8" },
-              { content_type: "video/mp4", bitrate: 10_000_000, url: "https://video.twimg.com/1080.mp4" },
-              { content_type: "video/mp4", bitrate: 2_176_000, url: "https://video.twimg.com/720.mp4" },
-              { content_type: "video/mp4", bitrate: 256_000, url: "https://video.twimg.com/270.mp4" },
-            ],
-          },
-        },
-      ],
-    });
-    expect(post.media).toEqual([
-      { kind: "photo", image: "https://pbs.twimg.com/media/a.jpg", width: 4, height: 3, alt: "A cat" },
-      { kind: "video", image: "https://pbs.twimg.com/v.jpg", video: "https://video.twimg.com/720.mp4", durationMs: 9000 },
-    ]);
-  });
-
-  it("flags a long post as truncated, and rejects tombstones and junk", () => {
-    expect(parsed({ note_tweet: { id: "x" } }).truncated).toBe(true);
-    for (const junk of [null, [], {}, { __typename: "TweetTombstone" }, { __typename: "Tweet" }]) {
-      expect(parseLookup(junk).ok).toBe(false);
-    }
-  });
-
-  it("reports a missing post and an unreachable X instead of throwing", async () => {
-    expect((await lookupPost("1", async () => new Response(null, { status: 404 }))).ok).toBe(false);
-    expect((await lookupPost("1", async () => Promise.reject(new Error("down")))).ok).toBe(false);
-  });
+const now = "2026-12-25T00:00:00.000Z";
+const pick = (id: string, extra: Record<string, unknown> = {}) => ({
+  url: `https://x.com/ada_example/status/${id}`,
+  author: { name: "Ada Example" },
+  text: "hello",
+  ...extra,
 });
+
+function one(extra: Record<string, unknown>) {
+  const parsed = parsePicks([pick("1", extra)], now);
+  if (!parsed.ok) throw new Error(parsed.error);
+  return { post: parsed.posts[0], result: parsed.results[0] };
+}
 
 describe("parsePicks", () => {
-  it("accepts links and objects, and drops repeats", () => {
-    const result = parsePicks({
-      posts: ["https://x.com/a/status/1?s=20", { url: "https://twitter.com/b/status/2", note: " why ", reposts: 3 }, "https://x.com/a/status/1"],
-    });
-    expect(result).toEqual({
-      ok: true,
-      picks: [
-        { id: "1", url: "https://x.com/a/status/1", counts: {} },
-        { id: "2", url: "https://twitter.com/b/status/2", note: "why", counts: { reposts: 3 } },
+  it("keeps everything a full post carries", () => {
+    const { post } = one({
+      url: "https://twitter.com/i/web/status/1?s=20",
+      note: " why ",
+      author: { name: "Ada", handle: "@ada_example", avatar: "https://pbs.twimg.com/profile_images/1/a_normal.jpg", verified: true },
+      text: "see a.example/1 https://t.co/pic https://t.co/quote",
+      createdAt: "2026-12-24T10:02:03+09:00",
+      replyTo: "@bob",
+      links: [{ text: "a.example/1", href: "https://a.example/1" }],
+      media: [
+        { kind: "photo", image: "https://pbs.twimg.com/media/a.jpg", width: 4, height: 3, alt: "A cat" },
+        { kind: "video", image: "https://pbs.twimg.com/v.jpg", video: "https://video.twimg.com/v.mp4?tag=1", durationMs: 9000 },
       ],
+      counts: { replies: 0, reposts: 2, likes: 3.7, views: -1, other: 9 },
+      quote: pick("2", { text: "quoted" }),
+    });
+    expect(post).toEqual({
+      id: "1",
+      url: "https://x.com/ada_example/status/1",
+      addedAt: now,
+      note: "why",
+      author: { name: "Ada", handle: "ada_example", avatar: "https://pbs.twimg.com/profile_images/1/a_400x400.jpg", verified: true },
+      text: "see a.example/1",
+      createdAt: "2026-12-24T01:02:03.000Z",
+      replyTo: "bob",
+      links: [{ text: "a.example/1", href: "https://a.example/1" }],
+      media: [
+        { kind: "photo", image: "https://pbs.twimg.com/media/a.jpg", width: 4, height: 3, alt: "A cat" },
+        { kind: "video", image: "https://pbs.twimg.com/v.jpg", video: "https://video.twimg.com/v.mp4?tag=1", durationMs: 9000 },
+      ],
+      counts: { replies: 0, reposts: 2, likes: 3 },
+      quote: { id: "2", url: "https://x.com/ada_example/status/2", author: { name: "Ada Example", handle: "ada_example" }, text: "quoted" },
     });
   });
 
-  it("rejects anything that is not a list of post links", () => {
-    for (const bad of [null, {}, [], { posts: [null] }, { posts: ["https://example.com/a/status/1"] }, { posts: [{}] }]) {
-      expect(parsePicks(bad).ok).toBe(false);
+  it("says what is wrong with each bad post and keeps the good ones", () => {
+    const parsed = parsePicks({ posts: ["https://x.com/a/status/9", pick("1"), pick("1"), pick("2", { text: "" })] }, now);
+    expect(parsed).toMatchObject({
+      ok: true,
+      posts: [{ id: "1" }],
+      results: [{ status: "failed" }, { status: "added", id: "1" }, { status: "failed", error: expect.stringContaining("text") }],
+    });
+    const errors: [Record<string, unknown>, string][] = [
+      [{ url: "https://example.com/a/status/1" }, "url"],
+      [{ url: "https://x.com/i/web/status/1" }, "author.handle"],
+      [{ author: {} }, "author.name"],
+      [{ author: { name: "A", avatar: "https://evil.example/a.jpg" } }, "author.avatar"],
+      [{ createdAt: "yesterday" }, "createdAt"],
+      [{ media: [{ kind: "photo", image: "http://pbs.twimg.com/a.jpg" }] }, "media[0].image"],
+      [{ media: [{ kind: "video", image: "https://pbs.twimg.com/a.jpg" }] }, "media[0].video"],
+      [{ media: [{ kind: "hologram" }] }, "media[0].kind"],
+      [{ links: [{ text: "x", href: "javascript:alert(1)" }] }, "links[0]"],
+      [{ quote: { url: "https://x.com/b/status/2" } }, "quote.author.name"],
+    ];
+    for (const [extra, where] of errors) {
+      const { post, result } = one(extra);
+      expect(post, where).toBeUndefined();
+      expect(result.error).toContain(where);
     }
-    const many = Array.from({ length: FEED_LIMITS.perRequest + 1 }, (_, i) => `https://x.com/a/status/${i + 1}`);
-    expect(parsePicks(many).ok).toBe(false);
+  });
+
+  it("accepts a post with media and no text", () => {
+    expect(one({ text: "https://t.co/pic", media: [{ kind: "photo", image: "https://pbs.twimg.com/a.jpg" }] }).post.text).toBe("");
+  });
+
+  it("rejects anything that is not a list of posts", () => {
+    for (const bad of [null, {}, [], "x"]) expect(parsePicks(bad, now).ok).toBe(false);
+    expect(parsePicks(Array.from({ length: FEED_LIMITS.perRequest + 1 }, (_, i) => pick(String(i))), now).ok).toBe(false);
   });
 });
 
-describe("buildPost and mergeFeed", () => {
+describe("mergeFeed", () => {
   const post = (id: string, extra: Partial<FeedPost> = {}): FeedPost => ({
     id,
     url: `https://x.com/a/status/${id}`,
@@ -161,19 +102,6 @@ describe("buildPost and mergeFeed", () => {
     text: id,
     addedAt: "old",
     ...extra,
-  });
-
-  it("uses the curator's full text for a long post, and for one X will not return", () => {
-    const pick = { id: "111", url: "https://x.com/a/status/111", text: "the whole thing", counts: { views: 5 } };
-    const long = buildPost(pick, parsed({ note_tweet: { id: "x" } }), "now");
-    expect(long.post).toMatchObject({ text: "the whole thing", counts: { likes: 1200, views: 5 } });
-    expect(long.result.truncated).toBeUndefined();
-    const down = buildPost(pick, { ok: false, error: "down" }, "now");
-    expect(down.post).toMatchObject({ text: "the whole thing", author: { handle: "a" } });
-    expect(buildPost({ ...pick, text: undefined }, { ok: false, error: "down" }, "now").result).toMatchObject({
-      status: "failed",
-      error: "down",
-    });
   });
 
   it("puts new posts first and refreshes old ones in place", () => {
@@ -218,10 +146,6 @@ describe("the feed and media routes", () => {
     vi.stubEnv("FEED_FILE", path.join(dir, "feed.json"));
     vi.stubEnv("FEED_READ_KEY", "reader");
     vi.stubEnv("FEED_WRITE_KEY", "writer");
-    vi.stubGlobal("fetch", vi.fn(async (input: string) => {
-      const id = new URL(input).searchParams.get("id");
-      return id === "404" ? new Response(null, { status: 404 }) : Response.json(tweet({ id_str: id }));
-    }));
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -230,7 +154,7 @@ describe("the feed and media routes", () => {
   });
 
   it("needs the write key to write, and either key to read", async () => {
-    const body = { posts: ["https://x.com/a/status/1"] };
+    const body = { posts: [pick("1")] };
     expect((await POST(ask("POST", null, body))).status).toBe(401);
     expect((await POST(ask("POST", "reader", body))).status).toBe(401);
     expect((await DELETE(ask("DELETE", "reader", undefined, "?id=1"))).status).toBe(401);
@@ -248,10 +172,10 @@ describe("the feed and media routes", () => {
   });
 
   it("adds, refreshes, lists and removes posts, and reports each failure", async () => {
-    const add = await POST(ask("POST", "writer", { posts: ["https://x.com/a/status/1", "https://x.com/a/status/404"] }));
+    const add = await POST(ask("POST", "writer", { posts: [pick("1"), pick("2", { author: {} })] }));
     expect(add.status).toBe(200);
     expect((await add.json()).results.map((r: { status: string }) => r.status)).toEqual(["added", "failed"]);
-    const again = await POST(ask("POST", "writer", ["https://x.com/a/status/1"]));
+    const again = await POST(ask("POST", "writer", [pick("1")]));
     expect((await again.json()).results[0].status).toBe("updated");
 
     const read = await GET(ask("GET", "reader"));
@@ -268,7 +192,7 @@ describe("the feed and media routes", () => {
     expect((await POST(ask("POST", "writer", "{"))).status).toBe(400);
     expect((await POST(ask("POST", "writer", {}))).status).toBe(400);
     expect((await POST(ask("POST", "writer", "x".repeat(FEED_LIMITS.bodyBytes + 1)))).status).toBe(413);
-    expect((await POST(ask("POST", "writer", ["https://x.com/a/status/404"]))).status).toBe(422);
+    expect((await POST(ask("POST", "writer", ["https://x.com/a/status/1"]))).status).toBe(422);
   });
 
   it("streams media with its range, and refuses other hosts and types", async () => {

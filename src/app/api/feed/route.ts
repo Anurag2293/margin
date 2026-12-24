@@ -1,8 +1,7 @@
-import { buildPost, mergeFeed, parsePicks, type AddResult } from "@/lib/feed/add";
+import { mergeFeed, parsePicks } from "@/lib/feed/add";
 import { allowed, denied } from "@/lib/feed/auth";
-import { lookupPost } from "@/lib/feed/lookup";
 import { readFeed, updateFeed } from "@/lib/feed/store";
-import { FEED_LIMITS, type FeedPost } from "@/lib/feed/types";
+import { FEED_LIMITS } from "@/lib/feed/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -27,12 +26,10 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return Response.json({ error: "This is not valid JSON." }, { status: 400 });
   }
-  const parsed = parsePicks(body);
-  if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });
-
   const now = new Date().toISOString();
-  const built = await Promise.all(parsed.picks.map(async (pick) => buildPost(pick, await lookupPost(pick.id), now)));
-  const posts = built.map((item) => item.post).filter((post): post is FeedPost => post !== undefined);
+  const parsed = parsePicks(body, now);
+  if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });
+  const { posts } = parsed;
   let updated = new Set<string>();
   if (posts.length > 0) {
     await updateFeed((feed) => {
@@ -41,8 +38,8 @@ export async function POST(request: Request): Promise<Response> {
       return merged.feed;
     });
   }
-  const results: AddResult[] = built.map(({ result }) =>
-    result.status === "added" && result.id && updated.has(result.id) ? { ...result, status: "updated" } : result,
+  const results = parsed.results.map((result) =>
+    result.id && updated.has(result.id) ? { ...result, status: "updated" } : result,
   );
   return Response.json({ results }, { status: posts.length > 0 ? 200 : 422 });
 }

@@ -4,7 +4,7 @@ A timeline of posts from X that someone picked for you, without the rest of X. T
 
 The website has two jobs. It is the small backend that holds the feed, and it is still a quiet reader page for one post handed over as a snapshot.
 
-Neither the app nor the reader page requests `x.com`, `twitter.com`, `t.co`, or `twimg.com`. If those names are blocked on purpose, they stay blocked. Only the backend contacts X, and only for posts that were picked.
+Neither the app nor the reader page requests `x.com`, `twitter.com`, `t.co`, or `twimg.com`. If those names are blocked on purpose, they stay blocked. Only the backend contacts X, and only for the pictures and videos of posts that were picked.
 
 ## Run it
 
@@ -45,30 +45,44 @@ The release key is `~/.config/margin/release.keystore` (passwords in `keystore.p
 
 ## The feed
 
-The feed is one private JSON file in Vercel Blob, newest pick first, up to 300 posts. A curator, such as an AI assistant on a daily schedule, adds posts by link:
+The feed is one private JSON file in Vercel Blob, newest pick first, up to 300 posts. A curator that can read X, such as an AI assistant on a daily schedule, sends whole posts:
 
 ```bash
-node scripts/feed.mjs add https://x.com/someone/status/123 https://x.com/other/status/456
 node scripts/feed.mjs add < picks.json
 node scripts/feed.mjs list
-node scripts/feed.mjs remove 123
+node scripts/feed.mjs remove 1234567890123456789
 ```
 
-The backend looks each post up through the endpoint behind X's own embedded posts, which needs no API key. That endpoint is undocumented, may change, and leaves out reposts, views, and everything past the first 280 characters of a long post. `picks.json` can fill the gaps:
+`picks.json` is a list of up to 25 posts. Only `url`, `author.name`, and `text` are required.
 
 ```json
 [
   {
-    "url": "https://x.com/someone/status/123",
+    "url": "https://x.com/ada_example/status/1234567890123456789",
     "note": "Shown above the post: why it was picked, up to 280 characters",
-    "text": "The full text, for a post longer than 280 characters",
-    "reposts": 12,
-    "views": 3400
+    "author": {
+      "name": "Ada M. Example",
+      "handle": "ada_example",
+      "avatar": "https://pbs.twimg.com/profile_images/1/a_normal.jpg",
+      "verified": true
+    },
+    "text": "The full text, line breaks kept. Notes: blog.example/notes",
+    "createdAt": "2026-12-24T01:02:03Z",
+    "replyTo": "poet_example",
+    "links": [{ "text": "blog.example/notes", "href": "https://blog.example/notes" }],
+    "media": [
+      { "kind": "photo", "image": "https://pbs.twimg.com/media/abc.jpg", "width": 1200, "height": 800, "alt": "A desk" },
+      { "kind": "video", "image": "https://pbs.twimg.com/thumb.jpg", "video": "https://video.twimg.com/v.mp4", "width": 720, "height": 1280, "durationMs": 9000 }
+    ],
+    "counts": { "replies": 3, "reposts": 12, "likes": 240, "views": 3400 },
+    "quote": { "url": "https://x.com/poet_example/status/1", "author": { "name": "Quoted Poet" }, "text": "One level of quote." }
   }
 ]
 ```
 
-If the lookup fails, a post sent with `text` (and `authorName`) is still added, without its pictures. Adding a post again refreshes it in place.
+- `text` is what the post reads as. For a long post, send all of it, not the first 280 characters. Replace each `t.co` address with the readable one and list it in `links`. `t.co` addresses at the very end are dropped, since they point at the post's own media or quote.
+- `media` holds up to 4 items. For a video or `gif`, `image` is its still and `video` is an mp4, about 720p.
+- Each post is accepted or refused on its own, with the reason. Adding a post again refreshes it in place.
 
 | Setting | Where | Purpose |
 | --- | --- | --- |
@@ -190,7 +204,7 @@ Key order does not matter. `https://x.com/...` inside the post text is shown as 
 ## What the reader page will not do
 
 - No account, cookies, API key, or paid service.
-- No request to X, from the page or from a server, to fill in a missing post. Only the feed looks posts up.
+- No request to X, from the page or from a server, to fill in a missing post. The feed's posts are sent in by its curator.
 - No timeline, recommendations, trending, infinite scroll, notifications, or embeds.
 - No remote image, video, or audio, including from a CDN. A profile picture is shown only when the snapshot embeds it as data.
 - No HTML from the snapshot, and no fetch of a URL the snapshot mentions.

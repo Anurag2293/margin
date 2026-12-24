@@ -2,8 +2,7 @@
 /**
  * Curate the Margin feed.
  *
- *   node scripts/feed.mjs add https://x.com/someone/status/123 [more links]
- *   node scripts/feed.mjs add < picks.json     [{"url": "...", "note": "...", "text": "..."}]
+ *   node scripts/feed.mjs add < picks.json     the README has the format
  *   node scripts/feed.mjs list
  *   node scripts/feed.mjs remove 123
  *
@@ -52,12 +51,9 @@ async function call(method, query = "", body) {
 }
 
 if (command === "add") {
-  const body = args.length > 0 ? JSON.stringify({ posts: args }) : fs.readFileSync(0, "utf8");
-  const { results } = await call("POST", "", body);
-  for (const { status, url, error, truncated } of results) {
-    const extra = error ?? (truncated ? 'only the start was stored; send it again with "text" set to the full post' : "");
-    console.log(`${status}  ${url}${extra ? `  (${extra})` : ""}`);
-  }
+  if (args.length > 0) fail("Pipe the posts in as JSON: feed.mjs add < picks.json");
+  const { results } = await call("POST", "", fs.readFileSync(0, "utf8"));
+  for (const { status, url, error } of results) console.log(`${status}  ${url}${error ? `  (${error})` : ""}`);
   if (results.some((item) => item.status === "failed")) process.exitCode = 2;
 } else if (command === "list") {
   const { posts } = await call("GET");
@@ -66,5 +62,5 @@ if (command === "add") {
   await call("DELETE", `?id=${encodeURIComponent(args[0])}`);
   console.log(`removed  ${args[0]}`);
 } else {
-  fail("Usage: feed.mjs add [links] | list | remove ID");
+  fail("Usage: feed.mjs add < picks.json | list | remove ID");
 }
