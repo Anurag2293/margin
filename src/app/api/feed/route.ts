@@ -1,6 +1,6 @@
 import { mergeFeed, parsePicks } from "@/lib/feed/add";
 import { allowed, denied } from "@/lib/feed/auth";
-import { readFeed, updateFeed } from "@/lib/feed/store";
+import { readFeed, strong, updateFeed } from "@/lib/feed/store";
 import { FEED_LIMITS } from "@/lib/feed/types";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +10,7 @@ export async function GET(request: Request): Promise<Response> {
   if (!allowed(request, "read")) return denied();
   const { feed, etag } = await readFeed();
   const headers = { "cache-control": "private, no-cache", ...(etag ? { etag } : {}) };
-  if (etag && request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+  if (etag && strong(request.headers.get("if-none-match") ?? "") === etag) return new Response(null, { status: 304, headers });
   return Response.json(feed, { headers });
 }
 

@@ -182,6 +182,7 @@ describe("the feed and media routes", () => {
     expect((await read.json()).posts).toHaveLength(1);
     const etag = read.headers.get("etag")!;
     expect((await GET(ask("GET", "reader", undefined, "", { "if-none-match": etag }))).status).toBe(304);
+    expect((await GET(ask("GET", "reader", undefined, "", { "if-none-match": `W/${etag}` }))).status).toBe(304);
 
     expect((await DELETE(ask("DELETE", "writer", undefined, "?id=9"))).status).toBe(404);
     expect((await DELETE(ask("DELETE", "writer", undefined, "?id=1"))).status).toBe(200);

@@ -20,7 +20,7 @@ export async function readFeed(): Promise<Stored> {
   }
   const found = await get(PATH, { access: "private", useCache: false });
   if (!found || found.statusCode !== 200) return { feed: emptyFeed(), etag: null };
-  return { feed: (await new Response(found.stream).json()) as Feed, etag: found.blob.etag };
+  return { feed: (await new Response(found.stream).json()) as Feed, etag: strong(found.blob.etag) };
 }
 
 /** Applies `change` to the latest feed, and again on a fresh copy if another write got in first. */
@@ -52,6 +52,11 @@ async function write(feed: Feed, etag: string | null, last: boolean): Promise<bo
     if (!last && (error instanceof BlobPreconditionFailedError || etag === null)) return false;
     throw error;
   }
+}
+
+/** A compressed reply carries a weak tag, which the store refuses as a write condition. */
+export function strong(etag: string): string {
+  return etag.replace(/^W\//, "");
 }
 
 function tag(raw: string): string {
