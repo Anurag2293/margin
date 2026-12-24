@@ -4,9 +4,8 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -18,11 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
@@ -31,60 +28,64 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.anurag.margin.Linkify
+import coil3.compose.AsyncImage
+import com.anurag.margin.Author
+import com.anurag.margin.Connection
+import com.anurag.margin.PostLink
 import com.anurag.margin.TextPart
 import com.anurag.margin.parseInstant
 import com.anurag.margin.parseJoined
+import com.anurag.margin.textParts
+import java.time.Duration
+import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Base64
 import java.util.Locale
 
+
+/** Margin's mark: the rule in the margin, then an arrow straight to the good part. */
 @Composable
-fun Wordmark() {
-    val colors = Margin.colors
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Canvas(Modifier.size(26.dp)) {
-            val unit = size.width / 32f
-            drawRoundRect(colors.foreground, cornerRadius = CornerRadius(8 * unit))
-            drawRoundRect(colors.primary, Offset(10 * unit, 6 * unit), Size(2 * unit, 20 * unit), CornerRadius(unit))
-            listOf(10f to 10f, 15f to 10f, 20f to 6f).forEach { (y, w) ->
-                drawRoundRect(colors.background, Offset(15 * unit, y * unit), Size(w * unit, 2 * unit), CornerRadius(unit))
-            }
+fun Mark(size: Dp = 26.dp) {
+    val color = Margin.colors.foreground
+    Canvas(Modifier.size(size).describe("Margin")) {
+        val unit = this.size.height / 42f
+        fun shape(vararg points: Pair<Float, Float>) = Path().apply {
+            points.forEachIndexed { index, (x, y) -> if (index == 0) moveTo((x + 1) * unit, y * unit) else lineTo((x + 1) * unit, y * unit) }
+            close()
         }
-        Text("Margin", fontFamily = Serif, fontWeight = FontWeight.Medium, fontSize = 22.sp, color = colors.foreground)
+        drawPath(shape(0f to 0f, 5f to 0f, 5f to 42f, 0f to 42f), color)
+        drawPath(shape(13f to 0f, 22f to 0f, 40f to 21f, 22f to 42f, 13f to 42f, 31f to 21f), color)
     }
 }
 
 private val hues = listOf(32f, 55f, 85f, 140f, 175f, 200f, 300f, 345f)
 
+/** Draws the picture over the author's initials, which stay visible until it loads or if it never does. */
 @Composable
-fun Avatar(name: String, handle: String, avatar: String?, size: Dp) {
-    val bitmap = remember(avatar) { avatar?.let(::decodeAvatar) }
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(size).clip(CircleShape).background(Margin.colors.muted),
-        )
-        return
-    }
-    val hue = hues[(handle.lowercase().fold(0) { h, c -> h * 31 + c.code } and Int.MAX_VALUE) % hues.size]
+fun Avatar(author: Author, size: Dp, connection: Connection?, modifier: Modifier = Modifier) {
+    val picture = author.avatar
+    val hue = hues[(author.handle.lowercase().fold(0) { h, c -> h * 31 + c.code } and Int.MAX_VALUE) % hues.size]
     val dark = Margin.colors.dark
     val bg = Color.hsl(hue, if (dark) 0.28f else 0.55f, if (dark) 0.28f else 0.84f)
     val fg = Color.hsl(hue, if (dark) 0.55f else 0.45f, if (dark) 0.86f else 0.3f)
-    Box(Modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-        Text(initials(name), color = fg, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.34f).sp)
+    Box(modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+        val bitmap = remember(picture) { picture?.takeIf { it.startsWith("data:") }?.let(::decodeAvatar) }
+        if (bitmap != null) {
+            Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            return@Box
+        }
+        Text(initials(author.name), color = fg, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.34f).sp)
+        if (picture != null && connection != null && picture.startsWith("https://")) {
+            AsyncImage(connection.media(picture), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
     }
 }
 
@@ -131,24 +132,26 @@ fun VerifiedBadge(size: Dp = 16.dp) {
     )
 }
 
-@Composable
-fun LinkedText(text: String, style: TextStyle, modifier: Modifier = Modifier) {
-    val colors = Margin.colors
-    val annotated = remember(text, colors) { linkified(text, colors) }
-    Text(annotated, style = style, modifier = modifier)
-}
+private val tags = Regex("""(?<![\p{L}\p{N}_@#/.&])[@#][\p{L}\p{N}_]+""")
 
-private fun linkified(text: String, colors: Palette): AnnotatedString = buildAnnotatedString {
-    val linkStyles = TextLinkStyles(
-        style = SpanStyle(textDecoration = TextDecoration.Underline, color = colors.foreground),
-        pressedStyle = SpanStyle(textDecoration = TextDecoration.Underline, color = colors.primary),
-    )
-    for (part in Linkify.split(text)) {
-        when (part) {
-            is TextPart.Plain -> append(part.value)
-            is TextPart.Link -> withLink(LinkAnnotation.Url(part.href, linkStyles)) { append(part.value) }
-            is TextPart.Blocked -> withStyle(SpanStyle(color = colors.mutedFg, textDecoration = TextDecoration.Underline)) {
-                append(part.value)
+@Composable
+fun rememberPostText(text: String, links: List<PostLink>): AnnotatedString {
+    val colors = Margin.colors
+    return remember(text, links, colors) {
+        val styles = TextLinkStyles(style = SpanStyle(color = colors.primary), pressedStyle = SpanStyle(background = colors.accent))
+        buildAnnotatedString {
+            for (part in textParts(text, links)) {
+                when (part) {
+                    is TextPart.Link -> withLink(LinkAnnotation.Url(part.href, styles)) { append(part.value) }
+                    is TextPart.Blocked -> withStyle(SpanStyle(color = colors.mutedFg)) { append(part.value) }
+                    is TextPart.Plain -> {
+                        val start = length
+                        append(part.value)
+                        for (tag in tags.findAll(part.value)) {
+                            addStyle(SpanStyle(color = colors.primary), start + tag.range.first, start + tag.range.last + 1)
+                        }
+                    }
+                }
             }
         }
     }
@@ -156,14 +159,34 @@ private fun linkified(text: String, colors: Palette): AnnotatedString = buildAnn
 
 fun Modifier.describe(text: String) = semantics { contentDescription = text }
 
-private val postTime = DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm a", Locale.US)
-private val postDate = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+private val clock = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+private val sameYear = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+private val otherYear = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
 private val joinedFormat = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
 
-fun formatPostTime(value: String?, dateOnly: Boolean = false): String {
-    val instant = value?.let(::parseInstant) ?: return "Time not included"
-    val local = instant.atZoneSameInstant(ZoneId.systemDefault())
-    return (if (dateOnly) postDate else postTime).format(local)
+/** "h:mm a · MMM d, yyyy", as under an opened post. */
+fun formatPostTime(value: String?): String? {
+    val local = value?.let(::parseInstant)?.atZoneSameInstant(ZoneId.systemDefault()) ?: return null
+    return "${clock.format(local)} · ${otherYear.format(local)}"
+}
+
+/** "now", "5m", "3h", then the date, as beside a name in the timeline. */
+fun formatAge(value: String?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String? {
+    val time = value?.let(::parseInstant)?.atZoneSameInstant(zone) ?: return null
+    val minutes = Duration.between(time.toInstant(), now).toMinutes()
+    return when {
+        minutes < 1 -> "now"
+        minutes < 60 -> "${minutes}m"
+        minutes < 24 * 60 -> "${minutes / 60}h"
+        time.year == now.atZone(zone).year -> sameYear.format(time)
+        else -> otherYear.format(time)
+    }
+}
+
+fun formatDuration(millis: Long): String {
+    val seconds = (millis + 500) / 1_000
+    val rest = "%02d:%02d".format(Locale.US, seconds / 60 % 60, seconds % 60).removePrefix("0")
+    return if (seconds >= 3_600) "${seconds / 3_600}:%02d:%02d".format(Locale.US, seconds / 60 % 60, seconds % 60) else rest
 }
 
 fun formatJoined(value: String): String {
