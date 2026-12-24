@@ -17,11 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
@@ -53,17 +51,18 @@ import java.util.Base64
 import java.util.Locale
 
 
-/** Margin's mark: a page with a rule down its margin. */
+/** Margin's mark: the rule in the margin, then an arrow straight to the good part. */
 @Composable
-fun Mark(size: Dp = 28.dp) {
-    val colors = Margin.colors
+fun Mark(size: Dp = 26.dp) {
+    val color = Margin.colors.foreground
     Canvas(Modifier.size(size).describe("Margin")) {
-        val unit = this.size.width / 32f
-        drawRoundRect(colors.foreground, cornerRadius = CornerRadius(8 * unit))
-        drawRoundRect(colors.primary, Offset(10 * unit, 6 * unit), Size(2 * unit, 20 * unit), CornerRadius(unit))
-        listOf(10f to 10f, 15f to 10f, 20f to 6f).forEach { (y, w) ->
-            drawRoundRect(colors.background, Offset(15 * unit, y * unit), Size(w * unit, 2 * unit), CornerRadius(unit))
+        val unit = this.size.height / 42f
+        fun shape(vararg points: Pair<Float, Float>) = Path().apply {
+            points.forEachIndexed { index, (x, y) -> if (index == 0) moveTo((x + 1) * unit, y * unit) else lineTo((x + 1) * unit, y * unit) }
+            close()
         }
+        drawPath(shape(0f to 0f, 5f to 0f, 5f to 42f, 0f to 42f), color)
+        drawPath(shape(13f to 0f, 22f to 0f, 40f to 21f, 22f to 42f, 13f to 42f, 31f to 21f), color)
     }
 }
 
