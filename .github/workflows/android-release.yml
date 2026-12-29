@@ -1,7 +1,7 @@
 name: Android release
 
 # A push to main publishes the app as a GitHub Release tagged android-v<versionName>
-# (title equal to the tag), which Obtainium tracks. A pull request that touches these
+# (title equal to the tag), which Ferry installs from. A pull request that touches these
 # paths builds the same APK as a workflow artifact without publishing.
 on:
   push:

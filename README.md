@@ -30,7 +30,7 @@ The browser tests use Chromium. The first `npm run test:e2e` needs `npx playwrig
 - Tapping a reader link in any app opens the post in Margin. Sharing a message that contains a reader link, or a `.json` file, to Margin works too.
 - When a snapshot includes a profile, tap its author to see it.
 
-On the phone, Margin updates through Obtainium: every push to `main` that touches `android/` publishes a GitHub Release tagged `android-v<versionName>` with the signed APK (`.github/workflows/android-release.yml`). A pull request builds the same APK as a workflow artifact without publishing. `versionCode` is the HEAD commit's time in seconds since 2026-01-01 UTC, the same for CI and local builds, so a later merge always outranks an earlier build.
+On the phone, Margin updates through [Ferry](https://github.com/Anurag2293/mac-tools/tree/main/ferry), which checks this repo's releases about every 15 minutes: every push to `main` that touches `android/` publishes a GitHub Release tagged `android-v<versionName>` with the signed APK (`.github/workflows/android-release.yml`). A pull request builds the same APK as a workflow artifact without publishing. `versionCode` is the HEAD commit's time in seconds since 2026-01-01 UTC, the same for CI and local builds, so a later merge always outranks an earlier build.
 
 For a quick local install instead:
 
